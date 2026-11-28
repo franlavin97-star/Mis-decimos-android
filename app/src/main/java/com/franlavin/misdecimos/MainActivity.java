@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.provider.MediaStore;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.AtomicFile;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -12,7 +14,11 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.core.content.FileProvider;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
     private static final int FILE_REQUEST_CODE = 4107;
@@ -28,6 +34,7 @@ public class MainActivity extends Activity {
         webView.getSettings().setDomStorageEnabled(true);
         webView.getSettings().setAllowFileAccess(true);
         webView.getSettings().setAllowContentAccess(true);
+        webView.addJavascriptInterface(new EntriesStorage(), "AndroidStorage");
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -72,6 +79,40 @@ public class MainActivity extends Activity {
             webView.loadUrl("file:///android_asset/index.html");
         } else {
             webView.restoreState(savedInstanceState);
+        }
+    }
+
+    /** Keeps ticket data in the app's private files instead of WebView's small localStorage quota. */
+    private final class EntriesStorage {
+        private AtomicFile dataFile() { return new AtomicFile(new File(getFilesDir(), "mis-decimos.json")); }
+
+        @JavascriptInterface
+        public String loadEntries() {
+            AtomicFile file = dataFile();
+            if (!file.getBaseFile().exists()) return "";
+            try (FileInputStream in = file.openRead(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            } catch (IOException ex) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean saveEntries(String json) {
+            AtomicFile file = dataFile();
+            FileOutputStream out = null;
+            try {
+                out = file.startWrite();
+                out.write(json.getBytes(StandardCharsets.UTF_8));
+                file.finishWrite(out);
+                return true;
+            } catch (IOException ex) {
+                if (out != null) file.failWrite(out);
+                return false;
+            }
         }
     }
 
